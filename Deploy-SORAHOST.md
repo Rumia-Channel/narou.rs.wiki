@@ -207,7 +207,7 @@ curl -u admin:<pw> https://<公開 URL>/api/novels/count   # 素の URL 運用�
 | `NAROU_RS_LOGIN_KEY` | 任意 | ログイン Cookie の暗号鍵 (base64) | `openssl rand -base64 24` |
 | `NAROU_RS_MIRROR_FILES` | 任意 | `0` で `小説データ/` を作らない | 通常は未設定 |
 | `NAROU_RS_SECTION_CACHE` | 任意 | `0` で変換キャッシュを作らない | 通常は未設定 |
-| `NAROU_RS_KEEP_TXT` | 任意 | `0` で変換 txt を残さない | 通常は未設定 |
+| `NAROU_RS_KEEP_TXT` | 任意 | `0` で変換済みテキストを残さない (ファイルにも DB にも。EPUB は DL ごとに本文から再変換) | 通常は未設定 (start.sh が `convert.keep-txt=false`) |
 | `NAROU_RS_LEGACY_YAML` | 任意 | `1` で YAML 管理に戻す | 通常は未設定 |
 | `NAROU_RS_EPUB_ENGINE` | 任意 | EPUB エンジン | `lite` / `external` / `auto` |
 | `NAROU_RS_APP` / `NAROU_RS_LIBRARY` / `NAROU_RS_PORT` / `NAROU_RS_ENV_FILE` | 任意 | 配置・ポート・env パス | 通常は未設定 (自動) |
@@ -260,7 +260,7 @@ narou illust s3-verify      # 突き合わせ
 | 保存先 | 内容 | 実測 |
 |---|---|---|
 | S3 | 挿絵のバイナリ | 36.8 MB |
-| `db.sqlite` | メタデータ + 本文 + 変換済みテキスト (brotli) | 79 MB |
+| `db.sqlite` | メタデータ + 本文 (brotli) | 79 MB |
 | `小説データ/` | 本文・raw HTML・変換済み・EPUB | 148 MB (挿絵を除く) |
 
 `start.sh` は `economy=nosave_diff,nosave_raw` / `convert.no-epub=true` / `convert.keep-txt=false`

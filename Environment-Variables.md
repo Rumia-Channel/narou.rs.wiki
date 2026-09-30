@@ -61,7 +61,9 @@ Worker の binding 名でもある) ので、まず置き場で分ける。
 | `S3_ENDPOINT` / `S3_REGION` / `S3_BUCKET` / `S3_PREFIX` | S3 時 | S3 接続先 (native の読み名) |
 | `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | S3 時 | S3 資格情報 |
 | `NAROU_RS_LOGIN_KEY` | 任意 | Cookie 暗号鍵 (既定 `.narou/login.key`) |
-| `NAROU_RS_MIRROR_FILES` / `NAROU_RS_SECTION_CACHE` / `NAROU_RS_KEEP_TXT` | 任意 | `0` で該当機能を止める |
+| `NAROU_RS_MIRROR_FILES` | 任意 | `0` で `小説データ/` に実ファイルを書かない |
+| `NAROU_RS_SECTION_CACHE` | 任意 | `0` で話ごとの変換キャッシュを作らない |
+| `NAROU_RS_KEEP_TXT` | 任意 | `0` で変換済みテキストを残さない (EPUB は都度再変換) |
 | `NAROU_RS_LEGACY_YAML` | 任意 | `1` で YAML 管理に戻す |
 | `NAROU_RS_EPUB_ENGINE` | 任意 | EPUB エンジン |
 | `NAROU_RS_APP` / `NAROU_RS_LIBRARY` / `NAROU_RS_PORT` / `NAROU_RS_ENV_FILE` | 任意 | 配置・ポート・env パス (自動) |
