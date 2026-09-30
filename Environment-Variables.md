@@ -1,6 +1,14 @@
 # Environment-Variables
 
 環境変数・CI の値を **置き場**と**読み手**で整理した一覧。
+
+> **まずここ**: 設定には **CI が使う値** と **アプリが使う値** の 2 系統がある。
+> - **CI が使う値** → GitHub の Environment (`SORAHOST` / `Cloudflare`) に置く
+> - **アプリが使う値** → SORAHOST はサーバー上の `.env`、Worker は secret / `[vars]` に置く
+>
+> 手順つきの案内は [[Deploy-SORAHOST]] / [[Deploy-Cloudflare-Workers]] を先に読む。
+> このページは「名前が分かっているが、どこに置くか知りたい」ときの索引。
+
 同じ名前でも読み手によって意味が違うものがある (例: `S3_*` は native の環境変数でもあり、
 Worker の binding 名でもある) ので、まず置き場で分ける。
 
@@ -10,7 +18,7 @@ Worker の binding 名でもある) ので、まず置き場で分ける。
 |---|---|---|
 | GitHub **Repository variables** | CI の分岐 | `SORAHOST`, `SORAHOST_RELAY_START` |
 | GitHub **Environment `SORAHOST`** | `deploy-sorahost.yml` | `SORAHOST_ENDPOINT`, `SORAHOST_TOKEN`, `SORAHOST_*`, `CLOUDFLARE_*` |
-| GitHub **Environment `Cloudflare`** | `platform.yml` の worker-deploy-* | `CLOUDFLARE_*`, `NAROU_*`, `SORAHOST_PROXY_*`, `CF_ACCESS_*`, `SERVICE_DOMAIN`, `DEVELOP_DOMAIN` |
+| GitHub **Environment `Cloudflare`** | `platform.yml` の worker-deploy-* | `CLOUDFLARE_*`, `NAROU_*`, `SORAHOST_PROXY_*`, `CF_ACCESS_*`, `*_DOMAIN` |
 | GitHub **Environment `CodeSining`** | `release.yml` の署名 | `CERTUM_*` |
 | SORAHOST サーバー `.env` | `start.sh` → `narou_rs` | `NAROU_WEB_*`, `NAROU_RS_*`, `S3_*`, `NAROU_CONNECTOR_*`, `NAROU_PUBLIC_HOST` |
 | Worker secret / `[vars]` | `wrangler deploy` で焼き込み / Worker 実行時 | `NAROU_ADMIN_TOKEN`, `NAROU_RS_LOGIN_KEY`, `S3_*` |

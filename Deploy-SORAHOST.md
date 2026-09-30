@@ -2,402 +2,298 @@
 
 SORAHOST (PteWorker の node モード) のコンテナで native 版 `narou_rs` を常駐させる手順。
 **Workers は使わない**。専用サーバー 1 台で完結し、公開は PteWorker が行う。
-CI から配備するのに必要なのは `SORAHOST_ENDPOINT` と `SORAHOST_TOKEN` の 2 つだけ。
 
-```
-Browser ──https──▶ PteWorker (公開 URL / TLS)
-                      │ ループバックへ転送
-                      ▼
-              SORAHOST コンテナ内
-                narou_rs web (127.0.0.1:$PORT)
-                      │
-                      └─ 挿絵だけ S3 (Wasabi など) へ
-```
+## 設定は 4 か所に分かれる
 
-## コンテナの中身
+迷いやすいので先に「どこに何を置くか」を固定する。
 
-ボリューム直下 (= `/home/container`。アプリのログにも出る) に次の配置になる:
+| 置き場 | 何を置く | 誰が読む |
+|---|---|---|
+| **GitHub Environment `SORAHOST`** | CI が使う値 (endpoint / token / Cloudflare の値 / 公開ホスト名) | `deploy-sorahost.yml` |
+| **GitHub Repository variable** | `SORAHOST` = `T` | CI の分岐 (`T` で SORAHOST 配備が有効、Workers CI が停止) |
+| **サーバー `/home/container/.env`** | アプリの値 (basic 認証 / コネクタ / S3 / 挙動) | `start.sh` が起動時に読む |
+| **Cloudflare ダッシュボード** | コネクタのトークンを**取る**場所 (置く先ではない) | `NAROU_CONNECTOR_TOKEN` の出どころ |
 
-```
-sorahost.json   配備の定義 (リポジトリの sorahost/sorahost.json)
-start.sh        起動スクリプト (sorahost/start.sh。sorahost.json の start が呼ぶ)
-app/            実行ファイル + webnovel/ (配備で入れ替わる)
-narou-library/  narou のデータ (.narou / 小説データ / webnovel)。配備に含めない
-bin/            コネクタ (cloudflared) のバイナリ
-.env            アプリの設定 (ここを編集する)
-.sorahost/releases/<日時>-<hash>/   配備ごとの実行ファイル
-```
+> **要点**: CI に置く値 (GitHub) と、アプリが使う値 (サーバー `.env`) は別物。
+> `NAROU_*` は GitHub ではなく `.env` に、`SORAHOST_*` / `CLOUDFLARE_*` は `.env` ではなく GitHub に置く。
 
-- アプリは **PteWorker が渡す `PORT`** にループバックで束縛する (外部へ直接公開しない。受信ポートの設定は不要)
-- メタデータ・本文はライブラリ内の SQLite (`.narou/db.sqlite`)、挿絵だけ S3 に置く
-- 公開 URL は PteWorker が発行する (`sorahost-cli deploy` の `url`、またはコンソールの `url` コマンド)
+## 値の流れ
 
-## 1. ビルド (Linux バイナリを用意する)
-
-Linux x86_64 の実行ファイルが必要。
-
-### A. GitHub Actions で作る (推奨)
-
-Actions の **Linux build (SORAHOST)** を `workflow_dispatch` で実行し、artifact
-`narou_rs-linux-x86_64` をダウンロードして展開。中身:
-
-```
-narou_rs-<版>-linux-x86_64-gpl/
-  narou_rs / narou_rs_backup / narou_rs_login
-  webnovel/   同梱のサイト定義
-  preset/     外部 AozoraEpub3 を使う場合の雛形 (組み込みエンジンでは不要)
-  Third-Party-License.md
-```
-
-- GitHub ホスト runner (ubuntu-22.04 = glibc 2.35) でビルドするので self-hosted runner は使わない
-- `lto = true` のリンクは数 GB のメモリを使うため、VPS 上でのビルドは勧めない
-- 置ける環境は glibc 2.35 以降 (Debian 12 / Ubuntu 22.04 以降)
-
-### B. 手元の Linux / WSL で作る
-
-```sh
-cargo build --release --features lite
+```mermaid
+flowchart LR
+  subgraph SRC["値の出どころ"]
+    A["PteWorker コンソール<br>エンドポイント / デプロイトークン"]
+    B["Cloudflare ダッシュボード<br>API トークン / Account ID<br>コネクタの接続トークン"]
+    C["自分で決める値<br>公開ホスト名 / パスワード / S3"]
+  end
+  subgraph GH["GitHub"]
+    D["Environment `SORAHOST`<br>(secrets / vars)"]
+    E["Repository variable<br>SORAHOST = T"]
+  end
+  subgraph CI["CI: deploy-sorahost.yml"]
+    F["build → deploy → smoke"]
+    G["provision_connector.py<br>コネクタ / ingress / DNS / Access"]
+  end
+  subgraph SV["SORAHOST サーバー (/home/container)"]
+    H[".env<br>start.sh が起動時に読む"]
+    I["narou_rs web<br>127.0.0.1:PORT"]
+  end
+  A -->|"SORAHOST_ENDPOINT / SORAHOST_TOKEN"| D
+  B -->|"CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID"| D
+  C -->|"SORAHOST_PUBLIC_HOSTNAME 等"| D
+  E -->|配備を有効化| F
+  D --> F
+  D --> G
+  G -->|コネクタ・DNS・Access を作成| B
+  B -->|"Add a replica のトークン"| H
+  C -->|"NAROU_WEB_PASSWORD / NAROU_PUBLIC_HOST / NAROU_CONNECTOR_TOKEN / S3_*"| H
+  H --> I
+  F -->|バイナリと start.sh を配備| I
 ```
 
-`target/release/` の `narou_rs` (と `narou_rs_backup` / `narou_rs_login`) を、リポジトリの
-`webnovel/*.yaml` と一緒に配置。`narou init` は実行ファイルの隣の `webnovel/` から定義を
-コピーするため、**`webnovel/` を同梱しないとサイト定義が空になる**。
+## 手順 (順に)
 
-コンテナ内の配置 (ボリューム直下):
+### Step 0: 前提
 
-```
-sorahost.json            リポジトリの sorahost/sorahost.json
-start.sh                 リポジトリの sorahost/start.sh
-app/narou_rs             実行ファイル (chmod +x)
-app/narou_rs_backup      バックアップ用ヘルパー (Web UI のバックアップが使う)
-app/webnovel/*.yaml      同梱のサイト定義 (初回 init が narou-library/ へコピーする)
-narou-library/           初回起動で作られる (.narou / 小説データ / webnovel)
-.env                     ここへ設定を書く
-```
+- PteWorker のプロジェクトが作れること (SORAHOST アカウント)
+- 公開ホスト名を自分で決められること (前段にコネクタを使う場合。独自ドメインを Cloudflare DNS で管理する)
 
-`narou-library/` は配備に含めないので、配備を繰り返しても作品データは残る。
+### Step 1: GitHub の Environment `SORAHOST` に配備の値を置く
 
-## 2. 公開
+GitHub リポジトリ → Settings → Environments → `SORAHOST` (無ければ作る) に次を置く:
 
-2 通り。どちらでもアプリは `127.0.0.1:$PORT` にだけ束縛する。
+| 種類 | 名前 | どこから取るか |
+|---|---|---|
+| secret | `SORAHOST_ENDPOINT` | PteWorker コンソールの「エンドポイント」 |
+| secret | `SORAHOST_TOKEN` | PteWorker コンソールの「デプロイトークン」(`token rotate` で再発行) |
 
-### A. 前段に Cloudflare のコネクタ + Access を置く (推奨)
+### Step 2: Repository variable `SORAHOST` を `T` にする
 
-TLS と本人確認 (Zero Trust) を前段に置く。直の IP:ポート宛は narou の Host 許可リストで弾かれるので、
-公開経路はコネクタだけになる。
+GitHub リポジトリ → Settings → Secrets and variables → Actions → **Variables** に
+`SORAHOST` = `T` を置く。
 
-1. GitHub の Environment `SORAHOST` に値を置く (§3.2)
-2. `develop` へ push すると `deploy-sorahost.yml` が `sorahost/ci/provision_connector.py` を実行し、
-   コネクタ / 向き先 (ingress) / DNS /(設定していれば) Access を冪等に作る
-3. Cloudflare の **Networks → Tunnels → 該当のコネクタ → Add a replica** でトークンを確認し、
-   サーバー直下の `.env` に `NAROU_CONNECTOR_TOKEN=<トークン>` と `NAROU_PUBLIC_HOST=<公開ホスト名>` を置いて再起動
-4. `https://<公開ホスト名>/` が Access のログインを要求し、`http://<IP>:<PORT>/` が **400** になれば成功
+> `T` にすると `deploy-sorahost.yml` が走り、Workers 側の CI が止まる。
+> **`F` / 未設定では何も起きない**ので、最初に必ず入れる。
 
-- `NAROU_CONNECTOR_TOKEN` は CI では扱わない (公開リポジトリのログに出さないため)。ダッシュボードで確認して `.env` に置く
-- 向き先は `127.0.0.1:<SORAHOST_SERVICE_PORT>` (既定 18080 = PteWorker の `PORT`)。`NAROU_RS_PORT` を変えたら合わせる
-- **トークンの権限 (UI の探し方)**: My Profile → API Tokens → Create Token → Custom token
-  - アカウント全体のポリシーに次を足して **Edit** (どれでも可。Cloudflare の API リファレンスが
-    3 つ併記している): **`Cloudflare One Connectors`** / **`Cloudflare One Connector: cloudflared`** /
-    **`Cloudflare Tunnel`**(説明が "Grants access to create and delete Cloudflare Tunnels")
-  - 似た名前の **`Argo Tunnel (Legacy)`** は旧版なので選ばない
-  - **DNS はゾーン スコープ**なので、ポリシーをもう 1 行足して「ゾーン」→ 対象ドメイン →
-    `DNS: Edit` と `Zone: Read`(ゾーン ID の解決に必要)
-  - Access を使うなら同じアカウント全体のポリシーに **`Access: Apps and Policies: Edit`**
-  - ダッシュボードの表記は Read/Edit、API リファレンスは Read/Write (同じもの)
-- Zero Trust が未有効のアカウントでは Access の作成が 403 で止まる。ダッシュボードで有効化するか、
-  `SORAHOST_ACCESS_EMAIL` / `SORAHOST_ACCESS_DOMAIN` を外して Access なしで進める (TLS だけが付く)
-- 前段に Access を置く構成では **basic 認証は自動で切る** (二重になるだけのため)。
-  残したいときだけ `NAROU_WEB_PASSWORD` を `.env` に置く (併用も可)
+### Step 3: 配備する
 
-### B. PteWorker の公開 URL をそのまま使う
+`develop` へ push するか、Actions → **Deploy SORAHOST** を手動実行 (`workflow_dispatch`)。
+`build` → `deploy` → `smoke` の順で流れ、公開 URL が返る。
 
-追加設定は不要 (`start.sh` は reverse proxy モードで動く)。ただし**平文 HTTP** なので
-basic 認証のパスワードが回線上を素で流れる。強いランダム値にした上で、早めに A へ移ること。
+この時点でアプリは起動しているが、basic 認証のパスワードは自動生成されている
+(コンソールのログに `admin / <生成値>` と出る)。
 
-## 3. 環境変数
+### Step 4: (前段にコネクタを置く場合) GitHub に Cloudflare の値を足す
 
-置き場は 2 つだけ。**アプリの値はサーバー上の `.env`**、**CI の値は GitHub** に置く。
-ここに挙げた名前がコードの読む全部で、綴りが違うと無視される。
-
-### 3.0 アプリの値をどこに書くか
-
-PteWorker の `sorahost.json` には環境変数を渡す項目が無く、Pterodactyl の
-**Startup 変数**は名前が egg 側で決まっているため、こちらで用意した名前
-(`NAROU_*`) を足せないことが多い。そこで `start.sh` は起動時に
-**ボリューム直下の `.env`** を読み込む。
-
-`.env` の作り方 (どちらでもよい):
-
-- パネルの**ファイルマネージャ**で直下に `.env` を作って編集する
-- SFTP (`sorahost-cli` の接続情報と同じホスト) で置く
-
-```sh
-# 例 (/home/container/.env)
-NAROU_WEB_PASSWORD=長いランダム文字列
-NAROU_WEB_USER=admin
-NAROU_CONNECTOR_TOKEN=eyJ...            # ダッシュボードの Add a replica の値
-NAROU_PUBLIC_HOST=narou.example.com     # 公開ホスト名
-```
-
-- 形式は `KEY=VALUE` の行、`#` で始まる行は無視。値は前後の空白も含めてそのまま使われる
-- **既に環境にある値の方が優先** (プラットフォームの `PORT` や Startup 変数は上書きされない)
-- パスを変えたいときは `NAROU_RS_ENV_FILE` で指定する
-- 変更後は再起動 (パネルの `restart`、または次の配備) で反映される
-- ひな形は `sorahost/narou.env.example`
-
-### 3.1 サーバー側の `.env` に書く値 (アプリの動作)
-
-| 変数 | 何のため | 設定する値 | 備考 |
-|---|---|---|---|
-| `NAROU_WEB_PASSWORD` | Web UI の basic 認証。素の公開 URL では必須。コネクタ使用時は不要 (自動で切る) | 長いランダム文字列 | start.sh が `server-basic-auth.password` に書く |
-| `NAROU_WEB_USER` | basic 認証のユーザ名 | 例 `admin` | 同 `server-basic-auth.user`。**未設定なら `admin`** |
-| `NAROU_ALLOW_NO_PASSWORD` | `1` でパスワードなし起動を許可 | コネクタなしで認証なしにするときだけ `1` (コネクタ使用時は自動で切るので不要) | — |
-| `NAROU_RS_ASSET_BACKEND` | `s3` で挿絵だけ S3 へ | `s3` (未設定 = ローカル保存) | 設定 `s3.asset-backend` が優先 |
-| `S3_ENDPOINT` | S3 互換の接続先 | Wasabi: `https://s3.<region>.wasabisys.com` | `s3.endpoint` が優先 |
-| `S3_BUCKET` | バケット | 例 `mybucket` | `s3.bucket` が優先 |
-| `S3_REGION` | リージョン | 例 `ap-northeast-1` | `s3.region` が優先 |
-| `S3_PREFIX` | バケット内の接頭辞 | 例 `narou/library` | `s3.prefix` が優先 |
-| `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | 資格情報 | ストレージのキー | `s3.access-key-id` / `s3.secret-access-key` が優先 |
-| `NAROU_RS_LOGIN_KEY` | ログイン Cookie の暗号鍵 (base64) | `openssl rand -base64 24` | `.narou/login.key` より優先 |
-| `NAROU_RS_MIRROR_FILES` | `0` で `小説データ/` を作らない | 通常は未設定 (`sqlite.mirror-files=false` を start.sh が入れる) | **環境変数が優先** |
-| `NAROU_RS_SECTION_CACHE` | `0` で話ごとの変換キャッシュを作らない | 通常は未設定 | **環境変数が優先** |
-| `NAROU_RS_KEEP_TXT` | `0` で変換 txt を残さない | 通常は未設定 | **環境変数が優先** |
-| `NAROU_RS_LEGACY_YAML` | `1` で SQLite をやめ YAML 管理に戻す | 通常は未設定 | 環境変数のみ |
-| `NAROU_RS_EPUB_ENGINE` | EPUB エンジン | `lite` / `external` / `auto` | 環境変数が `convert.epub-engine` より優先 |
-| `NAROU_RS_APP` / `NAROU_RS_LIBRARY` | `app/` とライブラリの場所 | 通常は未設定 (配備パスから自動) | start.sh |
-| `NAROU_RS_PORT` | 待受ポート | 通常は未設定 (プラットフォームの `PORT` を使う) | リレー同居時のみ 8080 |
-| `NAROU_RS_ENV_FILE` | `.env` のパス | 通常は未設定 | start.sh |
-| `NAROU_RELAY` / `SORAHOST_PROXY_KEY` | 同じサーバーで取得リレーも動かすときだけ (§10) | `1` / 合言葉 | start.sh |
-| `NAROU_CONNECTOR_TOKEN` | コネクタ (cloudflared) の接続トークン。置くと起動し、basic 認証を切る (`NAROU_WEB_PASSWORD` 併記で併用) | ダッシュボードの Add a replica の値 | start.sh |
-| `NAROU_PUBLIC_HOST` | 公開ホスト名。置くとその Host 以外を弾く | 例 `narou.example.com` | start.sh |
-| `NAROU_CONNECTOR_TOKEN_FILE` | トークンをファイルで渡す場合のパス | 既定 `$VOLUME_DIR/.connector-token` | start.sh |
-
-注意:
-
-- `PORT` はプラットフォームが渡す値で、**こちらから設定しない** (narou はこれに束縛する)
-- `s3` を選んで値を 1 つでも欠かすと**起動に失敗する** (黙ってローカル保存へ落ちない)
-- ログインが要るサイトを使うなら `NAROU_RS_LOGIN_KEY` を決めておく。鍵を変えると保存済み Cookie は読めなくなる
-- basic 認証は **資格情報が空だと無効** (素通し) になる実装。`NAROU_WEB_PASSWORD` は必ず設定すること
-  (未設定のまま起動すると `start.sh` がその場でランダムなパスワードを作り、コンソールに
-  `admin / <生成値>` として表示する。起動自体は成功するので配備は成功し、止めないと PteWorker が
-  デプロイ失敗 422 と見なして前のリリースを配り続ける)
-
-### 3.2 GitHub 側に置く値 (CI)
+Environment `SORAHOST` に追加:
 
 | 種類 | 名前 | 値 |
 |---|---|---|
-| Repository variable | `SORAHOST` | `T` で SORAHOST 配備が有効になり、Worker 側の CI が止まる (`F` / 未設定で逆) |
-| Environment `SORAHOST` secret | `SORAHOST_ENDPOINT` | PteWorker コンソールの「エンドポイント」 |
-| Environment `SORAHOST` secret | `SORAHOST_TOKEN` | 同「デプロイトークン」(`token rotate` で再発行) |
-| Environment `SORAHOST` variable | `SORAHOST_SMOKE_URL` | 任意。配備後の確認先 (未設定なら配備結果の `url`) |
-| Environment `SORAHOST` secret | `CLOUDFLARE_API_TOKEN` | 任意 (§2-A を使うとき)。Account: `Cloudflare One Connectors` / `Cloudflare One Connector: cloudflared` / `Cloudflare Tunnel` のいずれか (Write/Edit)、Zone: `DNS (Write/Edit)` と `Zone (Read)`、Access を使うなら `Access: Apps and Policies (Write/Edit)` |
-| Environment `SORAHOST` variable | `CLOUDFLARE_ACCOUNT_ID` | 同上 (secret でも可) |
-| Environment `SORAHOST` variable | `SORAHOST_PUBLIC_HOSTNAME` | 同上。公開ホスト名 (例 `narou.example.com`) |
-| Environment `SORAHOST` variable | `SORAHOST_SERVICE_PORT` | 同上。コンテナ内の待受ポート (既定 18080) |
-| Environment `SORAHOST` variable | `SORAHOST_CONNECTOR_NAME` | 同上。コネクタ名 (既定 `narou-sorahost`) |
-| Environment `SORAHOST` variable | `SORAHOST_ACCESS_EMAIL` | 同上。Access で許可するメール (カンマ区切り) |
-| Environment `SORAHOST` variable | `SORAHOST_ACCESS_DOMAIN` | 同上。許可するメールドメイン |
-| Environment `SORAHOST` variable | `SORAHOST_ACCESS_SESSION` | 同上。Access のセッション有効期限 (既定 24h) |
+| secret | `CLOUDFLARE_API_TOKEN` | Cloudflare の API トークン (下の権限) |
+| var | `CLOUDFLARE_ACCOUNT_ID` | アカウント ID |
+| var | `SORAHOST_PUBLIC_HOSTNAME` | 公開ホスト名 (例 `narou.example.com`) |
+| var | `SORAHOST_CONNECTOR_NAME` | 任意。既定 `narou-sorahost` |
+| var | `SORAHOST_SERVICE_PORT` | 既定 18080 (= PteWorker の `PORT`) |
+| var | `SORAHOST_ACCESS_EMAIL` / `_DOMAIN` / `_SESSION` | Access を使う場合 |
 
-- §3.1 の値は CI には置かない (サーバー直下の `.env` に置く)
-- **Environment `SORAHOST` に同名の `SORAHOST` 変数を置かない**こと (Repository variable の判定と混ざる)
+**API トークンの権限** (My Profile → API Tokens → Create Token → Custom token):
 
-### 3.3 鍵・資格情報の仕様
+- アカウント全体のポリシーに **Edit** で追加 (どれでも可、API リファレンスが 3 併記):
+  `Cloudflare One Connectors` / `Cloudflare One Connector: cloudflared` / `Cloudflare Tunnel`
+- さらに **ゾーン スコープのポリシー**をもう 1 行: 「ゾーン」→ 対象ドメイン → `DNS: Edit` と `Zone: Read`
+- Access を使うならアカウント全体に `Access: Apps and Policies: Edit`
+- `Argo Tunnel (Legacy)` は旧版なので選ばない
+
+push すると CI (`sorahost/ci/provision_connector.py`) が冪等に作る:
+コネクタ → ingress (`<公開ホスト名>` → `127.0.0.1:<PORT>`) → DNS (CNAME) → Access。
+
+### Step 5: サーバーの `.env` にアプリの値を置く
+
+パネルのファイルマネージャ (または SFTP) で **`/home/container/.env`** を作る。
+形式は `KEY=VALUE` の行、`#` はコメント。`start.sh` が起動時に読む。
+
+```sh
+# 前段にコネクタを使うとき (Step 4 をやった場合)
+NAROU_CONNECTOR_TOKEN=eyJ...          # Cloudflare で確認 (次で取る)
+NAROU_PUBLIC_HOST=narou.example.com   # = GitHub の SORAHOST_PUBLIC_HOSTNAME と同じ
+
+# コネクタを使わず素の公開 URL で運用するとき (basic 認証が必須)
+NAROU_WEB_USER=admin
+NAROU_WEB_PASSWORD=長いランダム文字列
+
+# 挿絵を S3 へ置く場合 (任意)
+NAROU_RS_ASSET_BACKEND=s3
+S3_ENDPOINT=https://s3.ap-northeast-1.wasabisys.com
+S3_BUCKET=your-bucket
+S3_REGION=ap-northeast-1
+S3_PREFIX=narou/library
+S3_ACCESS_KEY_ID=...
+S3_SECRET_ACCESS_KEY=...
+```
+
+### Step 6: コネクタのトークンを取る (Step 4 をやった場合)
+
+Cloudflare ダッシュボード → **Networks → Tunnels → 該当のコネクタ → Add a replica**
+で `eyJ...` のトークンを確認し、`.env` の `NAROU_CONNECTOR_TOKEN` に貼る。
+
+> このトークンは CI では扱わない (公開リポジトリのログに出さないため)。
+> 必ずダッシュボードから手で `.env` へ移す。
+
+### Step 7: 再起動して確認
+
+パネルで `restart` (または次の配備) → ログを確認:
+
+- `basic 認証を無効にします` (コネクタ使用時) または `一時的なパスワードを設定しました`
+- `前段のコネクタを起動しました (向き先 127.0.0.1:18080)`
+- `起動します (127.0.0.1:18080 / ライブラリ ...)`
+
+疎通:
+
+```sh
+curl -I https://<公開ホスト名>/          # Access のログイン要求 (コネクタ使用時)
+curl http://<IP>:<PORT>/                 # 400 (Host 制限。コネクタ使用時)
+curl -u admin:<pw> https://<公開 URL>/api/novels/count   # 素の URL 運用時
+```
+
+## 一致させる値 (関係性の核心)
+
+同じ値を**別の場所**に置く必要があるもの。ずれると動かない。
+
+| 一致させる値 | GitHub 側 | サーバー `.env` 側 |
+|---|---|---|
+| 公開ホスト名 | `SORAHOST_PUBLIC_HOSTNAME` | `NAROU_PUBLIC_HOST` |
+| コネクタのトークン | (CI は扱わない) | `NAROU_CONNECTOR_TOKEN` ← ダッシュボードで取る |
+| 待受ポート | `SORAHOST_SERVICE_PORT` (ingress の向き先) | `NAROU_RS_PORT` (既定: `PORT`=18080) |
+
+## コンテナの中身
+
+```
+/home/container (= ボリューム直下)
+  .env                    ← アプリの設定 (ここを編集)
+  sorahost.json           配備の定義 (sorahost/sorahost.json)
+  start.sh                起動スクリプト (sorahost.json の start が呼ぶ)
+  app/                    実行ファイル + webnovel/ (配備で入れ替わる)
+  narou-library/          narou のデータ (配備に含めない)
+  bin/                    コネクタ (cloudflared)
+  .sorahost/releases/...  配備ごとの実行ファイル
+```
+
+- アプリは **PteWorker が渡す `PORT`** にループバックで束縛する (外部へ直接公開しない)
+- メタデータ・本文はライブラリ内の SQLite (`.narou/db.sqlite`)、挿絵だけ S3 に置く
+- 公開 URL は PteWorker が発行する (`sorahost-cli deploy` の `url`、コンソールの `url` コマンド)
+
+## basic 認証とコネクタの関係
+
+- **コネクタ使用時**: basic 認証は**自動で切る** (Access が認証するので二重になるだけ)。
+  併用したいときだけ `NAROU_WEB_PASSWORD` を `.env` に置く。
+- **コネクタなし (素の公開 URL)**: `NAROU_WEB_PASSWORD` は**必須**。未設定だと
+  `start.sh` がランダムなパスワードを作りコンソールに表示する (そのままでは誰も入れないので、
+  値を決めたいなら `.env` に置く)。`NAROU_ALLOW_NO_PASSWORD=1` で認証なし起動も可。
+
+## 環境変数リファレンス
+
+### サーバー `.env` に書く値
+
+| 変数 | 何のため | 設定する値 | 備考 |
+|---|---|---|---|
+| `NAROU_WEB_PASSWORD` | basic 認証。素の公開では必須。コネクタ使用時は不要 (自動で切る) | 長いランダム文字列 | `server-basic-auth.password` に書く |
+| `NAROU_WEB_USER` | basic 認証のユーザ名 | 例 `admin` | 未設定なら `admin` |
+| `NAROU_ALLOW_NO_PASSWORD` | `1` で認証なし起動を許可 | コネクタなしで認証なしにするときだけ `1` | — |
+| `NAROU_RS_ASSET_BACKEND` | `s3` で挿絵だけ S3 へ | `s3` (未設定 = ローカル保存) | 設定 `s3.asset-backend` が優先 |
+| `S3_ENDPOINT` / `S3_REGION` / `S3_BUCKET` / `S3_PREFIX` | S3 接続先 | Wasabi: `https://s3.<region>.wasabisys.com` 等 | `s3.*` 設定が優先 |
+| `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | S3 資格情報 | ストレージのキー | `s3.access-key-id` / `s3.secret-access-key` が優先 |
+| `NAROU_RS_LOGIN_KEY` | ログイン Cookie の暗号鍵 (base64) | `openssl rand -base64 24` | `.narou/login.key` より優先 |
+| `NAROU_RS_MIRROR_FILES` | `0` で `小説データ/` を作らない | 通常は未設定 | **環境変数が優先** |
+| `NAROU_RS_SECTION_CACHE` | `0` で変換キャッシュを作らない | 通常は未設定 | **環境変数が優先** |
+| `NAROU_RS_KEEP_TXT` | `0` で変換 txt を残さない | 通常は未設定 | **環境変数が優先** |
+| `NAROU_RS_LEGACY_YAML` | `1` で YAML 管理に戻す | 通常は未設定 | 環境変数のみ |
+| `NAROU_RS_EPUB_ENGINE` | EPUB エンジン | `lite` / `external` / `auto` | `convert.epub-engine` より優先 |
+| `NAROU_RS_APP` / `NAROU_RS_LIBRARY` / `NAROU_RS_PORT` / `NAROU_RS_ENV_FILE` | 配置・ポート・env パス | 通常は未設定 (自動) | start.sh |
+| `NAROU_RELAY` / `SORAHOST_PROXY_KEY` | 同じサーバーで取得リレーも動かすとき | `1` / 合言葉 | start.sh (§10) |
+| `NAROU_CONNECTOR_TOKEN` | コネクタの接続トークン。置くと起動 + basic 認証を切る | Add a replica の値 | start.sh |
+| `NAROU_PUBLIC_HOST` | 公開ホスト名。置くとその Host 以外を弾く | 例 `narou.example.com` | start.sh |
+| `NAROU_CONNECTOR_TOKEN_FILE` | トークンをファイルで渡す場合のパス | 既定 `$VOLUME_DIR/.connector-token` | start.sh |
+
+### GitHub Environment `SORAHOST` に置く値
+
+| 種類 | 名前 | 用途 |
+|---|---|---|
+| secret | `SORAHOST_ENDPOINT` | PteWorker のエンドポイント |
+| secret | `SORAHOST_TOKEN` | デプロイトークン |
+| var | `SORAHOST_SMOKE_URL` | 任意。配備後の確認先 |
+| secret | `CLOUDFLARE_API_TOKEN` | コネクタを使うとき。権限は Step 4 |
+| var or secret | `CLOUDFLARE_ACCOUNT_ID` | 同上 |
+| var | `SORAHOST_PUBLIC_HOSTNAME` | 公開ホスト名 |
+| var | `SORAHOST_SERVICE_PORT` | 既定 18080 |
+| var | `SORAHOST_CONNECTOR_NAME` | 既定 `narou-sorahost` |
+| var | `SORAHOST_ACCESS_EMAIL` / `_DOMAIN` / `_SESSION` | Access の許可範囲・期限 (24h) |
+
+> Environment `SORAHOST` に同名の `SORAHOST` 変数を置かない (Repository variable の判定と混ざる)。
+
+### 鍵・資格情報の仕様
 
 | 値 | 仕様 | 作り方 |
 |---|---|---|
 | `NAROU_WEB_PASSWORD` | 任意の文字列。空だと basic 認証が無効になる | 未設定なら `start.sh` が 24 文字の英数を自動生成 |
-| `NAROU_WEB_USER` | 任意の文字列 | 未設定なら `admin` |
-| `NAROU_RS_LOGIN_KEY` | **base64** (標準・パディングあり)。復号後 **16 バイト以上**。32 バイトはそのまま、16〜31 バイトは SHA-256 で 32 バイトへ伸長 | `openssl rand -base64 24` |
-| `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | 空でない文字列 | ストレージ側で発行 |
-| `S3_ENDPOINT` | `scheme://host` (必要なら `:port`)。path-style | Wasabi: `https://s3.<region>.wasabisys.com` |
-| `S3_REGION` | 空でない文字列 (署名に必須) | 例 `ap-northeast-1` |
-| `SORAHOST_ENDPOINT` | URL。パス込みでよい | PteWorker コンソールの「エンドポイント」 |
-| `SORAHOST_TOKEN` | 不透明な文字列。`Authorization: Bearer` | 同「デプロイトークン」 |
-| `SORAHOST_PROXY_KEY` | 空でない文字列。完全一致で照合 | `openssl rand -hex 32` など |
+| `NAROU_RS_LOGIN_KEY` | **base64**。復号後 16 バイト以上。32 バイトはそのまま、16〜31 バイトは SHA-256 で伸長 | `openssl rand -base64 24` |
+| `SORAHOST_ENDPOINT` | URL。パス込みでよい | PteWorker コンソール |
+| `SORAHOST_TOKEN` | 不透明な文字列。`Authorization: Bearer` | 同 (`token rotate` で再発行) |
+| `SORAHOST_PROXY_KEY` | 空でない文字列。完全一致 | `openssl rand -hex 32` |
 
-内部形式 (実装が決めているもの。手で作らない):
+## 既存ライブラリの移行
 
-- 保存するログイン Cookie は `enc:v1:<base64 nonce>:<base64 暗号文>`。XChaCha20-Poly1305、nonce 24 バイト。
-  AAD は `narou.rs/login-cookie` でサイト (ホスト) を束ねるため、別サイトへ流用できない。旧形式の平文は読める
-- `narou login export` の書き出しは version 3 (version 1 / 2 も読める)。`--passphrase` 指定時は
-  Argon2id (19 MiB / t=2 / p=1、salt 16 バイト) → XChaCha20-Poly1305 (AAD `narou.rs/login-export`)
-- 資格情報の ID は UUIDv4 形 (小文字 hex)
-- 鍵を変えると保存済み Cookie は復号できない (取り込み直す)
-- `NAROU_ADMIN_TOKEN` は Worker 用 (SORAHOST=T の間は未使用)。定数時間比較で、未設定なら 500 `authentication_not_configured`
-
-## 4. 起動
-
-起動コマンドは `sorahost.json` が持つ (`"start": "sh start.sh"`)。Pterodactyl の画面で起動コマンドを
-設定する必要はない (`sorahost-cli deploy` が反映する)。
-
-初回起動でライブラリを作り、`storage-backend` を `sqlite` に切り替え、
-`server-bind=127.0.0.1` / `server-port=$PORT` / `server-reverse-proxy.enable=true` を設定する。
-
-配備で消えない場所 (実測で確認した挙動):
-
-- **ライブラリは release ディレクトリの外**に置く。PteWorker は配備ごとに
-  `/home/container/.sorahost/releases/<日時>-<hash>/` を作り直すため、その中に
-  ライブラリを置くと配備のたびに作品が消える。`start.sh` は配備パスから
-  ボリューム直下を割り出して `$VOLUME_DIR/narou-library` を使う (`NAROU_RS_LIBRARY` で上書き可)
-- **`server-ws-port=0` を設定する**。narou.rb は `server-port + 1` も WebSocket に使うが、
-  PteWorker はその番号を自分のルータ (workerd, 例 18081) に使うため `Address already in use` で
-  プラットフォーム側が落ちる。`0` にすると併設リスナーを作らず、本体ポートの `/ws` で受ける
-  (Web UI の接続先は元から `/ws` のため機能は落ちない)
-
-## 5. 既存ライブラリの移行
-
-手元のライブラリ (`.narou` + `小説データ`) を SORAHOST へ持って行き、挿絵だけを S3 へ逃がす場合:
+手元のライブラリ (`.narou` + `小説データ`) を持って行き、挿絵だけを S3 へ逃がす:
 
 ```sh
-narou setting s3.asset-backend=s3          # 以降このライブラリは S3 を使う
-narou illust s3-push                       # 件数と容量を数えるだけ (dry-run)
-narou illust s3-push -f                    # 実際に S3 へ写す
-narou illust s3-verify                     # バイト単位で突き合わせる
+narou setting s3.asset-backend=s3
+narou illust s3-push        # dry-run
+narou illust s3-push -f     # 実際に写す
+narou illust s3-verify      # 突き合わせ
 ```
 
-`narou setting s3.asset-backend=local` に戻せば、移行前のローカル保存へ即座に戻せる (S3 側は消さない)。
+## 容量
 
-## 6. 容量
+実測 (13 作品・画像主体の Pixiv 作品を含む):
 
-実測 (13 作品・画像主体の Pixiv 作品を含む) の内訳と、SORAHOST での考え方:
-
-| 保存先 | 内容 | 実測 (13 作品) |
+| 保存先 | 内容 | 実測 |
 |---|---|---|
-| S3 | 挿絵のバイナリ | 36.8 MB (S3 へ移動) |
-| `db.sqlite` | メタデータ + 本文 + 変換済みテキスト (brotli 圧縮) | 79 MB |
-| `小説データ/` | 本文・raw HTML・変換済みテキスト・EPUB | 148 MB (挿絵を除く) |
-| 変換キャッシュ | `.narou/section_convert_cache/` | 0 (start.sh が無効化) |
+| S3 | 挿絵のバイナリ | 36.8 MB |
+| `db.sqlite` | メタデータ + 本文 + 変換済みテキスト (brotli) | 79 MB |
+| `小説データ/` | 本文・raw HTML・変換済み・EPUB | 148 MB (挿絵を除く) |
 
-- 挿絵を S3 に置くと、ローカルのミラーと `db.sqlite` の両方から消える (この構成で -73 MB)
-- `start.sh` は `convert.section-cache=false` を設定する。無効にすると変換のたびに
-  全話を変換し直す代わりに、容量を使わない (有効時の実測で 1 作品あたり約 1.5 MB)
-- `start.sh` は初回に `economy=nosave_diff,nosave_raw` / `convert.no-epub=true` /
-  `convert.keep-txt=false` を入れる。止まるものと実測 (1 作品あたり):
-  - 差分スナップショット (`nosave_diff`): 6.7 MB
-  - raw HTML (`nosave_raw`): 19.4 MB。挿絵のローカライズは取得時にメモリ上の HTML で行うので、
-    新規話の挿絵は従来どおり保存される
-  - 保存 EPUB (`no-epub`): テキスト作品で 2 MB、画像主体で 40〜55 MB
-  - txt (`keep-txt`): 5.2 MB。変換結果は SQLite に残り、Web UI の「EPUB をダウンロード」は
-    そこから都度生成する
-  - 実ファイルのミラー (`sqlite.mirror-files=false`): `小説データ/` を作らない。
-    **保存先は `.narou/db.sqlite` だけ**になり、変換は必要な間だけ `toc.yaml` / `本文/*.yaml` /
-    `setting.ini` / `replace.txt` を取り出して消す。この構成では `narou illust orphan|rebuild|fix-ext`
-    と `narou clean` は (対象の実ファイルが無いので) 実質何もしない。`narou backup` と
-    `narou db export-yaml --in-place` によるロールバックは従来どおり動く
-- 挿絵の削除を伴う `narou illust orphan -f` は、raw が無い構成ではキャッシュを唯一の参照源にする
-  (キャッシュは保存時に必ず書かれるが、これを失っていると孤児と判定される)
-- **古い出力ファイルは残る**: 出力名の設定 (`convert.filename-to-ncode` や `[作者名]` 接頭辞) を
-  変えると、同じ本文の `novel.txt` / `.epub` が別名で増える。手元のライブラリをそのまま持ち込むと
-  重複を引き継ぐので、気になる場合は削除する (実測: なろう長編 1 作品で txt 3 重複 14.9 MB + epub 2 重複 4.4 MB)
-- **EPUB を溜めないのが一番効く**: 画像主体の作品は 1 冊 40〜55 MB になる。Web UI の
-  「EPUB をダウンロード」は保存済みテキストから都度生成するので、`narou convert` で EPUB を
-  作らない設定 (`convert.no-epub=true`) にしておけばディスクを消費しない
-- バックアップ (`narou backup`) は挿絵が S3 にあるためテキスト主体で小さくなる
+`start.sh` は `economy=nosave_diff,nosave_raw` / `convert.no-epub=true` / `convert.keep-txt=false`
+/ `convert.section-cache=false` / `sqlite.mirror-files=false` を初回に入れて容量を抑える
+(詳細と実測値は `sorahost/README.md` §6)。
 
-## 7. メモリ
+## メモリ
 
-実測 (Windows の debug ビルド = 上限側の値。Linux の release は通常もっと小さい):
+実測 (`narou web` 常駐 ~31 MB、`narou convert` 長編ピーク ~61 MB、2 本同時 ~120 MB)。
+**384 MB** を推奨 (スパイクは うごイラ APNG 組み立てと大きい EPUB)。256 MB でも通常運用は収まる。
 
-| 構成要素 | 実測 |
-|---|---|
-| `narou web` 常駐 (13 作品・API 1 回) | 31 MB |
-| `narou convert` (391 話の長編) | ピーク 61 MB |
-| `narou convert` 2 本同時 (concurrency 相当) | 合計ピーク 120 MB |
-| SQLite | ディスク backed (ページキャッシュは既定で 2 MB 程度) |
+## 更新
 
-`start.sh` は `concurrency=true` を設定する (DL/update と convert/send を別レーンで並行)。
-トンネルやリレーを同居させない構成 (既定) のピークは次のとおり:
-
-| メモリ割当 | 通常 (2 ジョブが普通サイズ) | スパイク含む最悪ケース |
-|---|---|---|
-| 256 MB | 約 180 MB (余裕 70 MB) | 超過し得る (うごイラ + 大きい EPUB が重なるとき) |
-| **384 MB** | 約 180 MB (余裕 200 MB) | 約 300〜320 MB で収まる見込み |
-
-スパイク込みでも安全側に倒すなら **384 MB** を推奨。256 MB でも通常運用は収まるが、
-画像の多い作品を同時に 2 本処理するときだけ余裕がなくなる。
-
-- 小説単位の排他 (`.narou/lock.yaml`) があるので、同じ小説が両レーンで同時に走らない
-- スパイクが大きいのは うごイラ (APNG) の組み立て (実例 19 フレームで約 56MB) と
-  挿絵入りの大きい EPUB (S3 は 1 オブジェクトを最大 64MB まで一括で読み書きする)
-- OOM で落ちる場合は `narou setting concurrency=false` にするか、メモリ割当を増やす
-
-## 8. 更新
-
-`develop` に push する (§9 の CI が配備する) か、手元から:
+`develop` に push する (CI が配備) か、手元から:
 
 ```sh
-cd <sorahost.json があるフォルダー>
 SORAHOST_ENDPOINT=... SORAHOST_TOKEN=... npx sorahost-cli deploy --yes
 ```
 
-配備すると PteWorker が起動し直す。`self-update` は使わない。
-`app/webnovel/*.yaml` を差し替えたときも、配備 (か手動の `restart`) で反映される。
+`self-update` は使わない。`app/webnovel/*.yaml` を差し替えたときも配備で反映される。
 
-## 9. CI からの自動配備
+## CI からの自動配備
 
-`develop` へ push する (または Actions の **Deploy SORAHOST** を手で回す) と、ビルドから配備まで
-自動で流れる。**動くのは Repository variable の `SORAHOST` が `T` のときだけ** (未設定・`F` なら何もせず終わる)。
+`SORAHOST` が `T` の間、push / 手動実行で `build → deploy → smoke` が流れる。
+Workers 側の CI は止まる。Worker に戻すときは `SORAHOST` を `F` か消す。
 
-`SORAHOST` が `T` の間は **Cloudflare Workers 側の CI も止まる**
-(`.github/workflows/platform.yml` の wasm / worker / worker-contract / relay-deploy /
-worker-deploy-develop / worker-deploy-production が skip)。Worker に戻すときは `SORAHOST` を
-`F` にするか消す (native / native-gpl / license は常に走る)。
+## Worker の取得リレーと同居させる (任意)
 
-流れ:
+既定は別サーバー。同じサーバーで動かすときだけ `.env` に `NAROU_RELAY=1` を足し、
+リレー側の起動コマンドを `sh start.sh` に寄せる (詳細は `sorahost/README.md` §10)。
 
-1. `.github/workflows/build-linux.yml` が Linux バイナリを作る (GitHub ホストの runner)
-2. `deploy/` に `app/` (narou_rs / narou_rs_backup / webnovel) + `start.sh` + `sorahost.json` を集める
-3. `sorahost-cli deploy` で SORAHOST へ送る (`--json` の `url` が公開先)
-4. 公開先を叩いて応答を確認する (basic 認証があるので 401/403 でも「立っている」)
+## 使えない機能
 
-Environment `SORAHOST` に置く値は §3.2 の表 (必須は `SORAHOST_ENDPOINT` と `SORAHOST_TOKEN` の 2 つ)。
-
-## 10. Worker の取得リレーと同じサーバーで動かす (任意)
-
-既定は **別サーバー** (専用サーバー 1 台で narou だけを動かす)。どうしても同じサーバーへ同居させたい
-場合だけ、次の手順になる。PteWorker は **1 プロジェクト = 起動コマンド 1 つ** なので、起動コマンドを
-narou の `start.sh` に寄せて、リレーはそこから起動する。
-
-1. サーバー直下の `.env` に `NAROU_RELAY=1` を足す (`SORAHOST_PROXY_KEY` は既にある値のまま)
-2. リレー側の起動コマンドを `sh start.sh` に差し替える。リレーを CI から配備している場合は
-   Repository variable `SORAHOST_RELAY_START` = `sh start.sh` を入れる
-   (未設定なら従来どおり `node server.mjs` で、リレーだけが動く)
-3. narou を先に配備してからリレーを配備する (`start.sh` が無いと起動しない)
-4. ログに `取得リレーを起動しました` と `narou` の起動が出ることを確認する
-
-- ポート: リレーがプラットフォームの `PORT` (127.0.0.1)、narou は `NAROU_RS_PORT` (既定 8080)。
-  `start.sh` は同居時にプラットフォームの `PORT` を narou へ渡さない
-- リレーの合言葉は Worker secret の `SORAHOST_PROXY_KEY` と**同じ値**にする。ずれると Worker からは
-  403 になり、取得できないサイトが黙って増える (Worker は元の取得結果へ戻るだけなので表面化しない)。
-  `relay-deploy` ジョブが配備後に `scripts/sorahost-proxy/verify_auth.py` で一致を確認する。手元で確かめるなら:
-
-  ```sh
-  SORAHOST_PROXY_ENDPOINT=https://... SORAHOST_PROXY_KEY=... \
-    python3 scripts/sorahost-proxy/verify_auth.py
-  ```
-
-- 注意: リレーの配備 (`sorahost-cli deploy`) はプロジェクトの起動コマンドを書き換える。同居させる
-  ときは常に `SORAHOST_RELAY_START` を設定しておくこと。
-
-## 11. 使えない機能
-
-SORAHOST のコンテナで動かすため、次は動かない (Web UI 側では 501 相当):
-
-- `browser` / `folder` (デスクトップ操作)
-- `send` / `mail` (端末送信・SMTP。設定の読み書きはできる)
-- 外部 AozoraEpub3 (`aozoraepub3dir` は設定しない。Lite を同梱して使う)
-- `narou_rs_login` (ブラウザのある端末で実行し、`narou login import` で取り込む)
-
-## 12. 確認
-
-```sh
-curl -I https://<公開 URL>/                     # basic 認証のチャレンジが返る
-curl -u admin:<password> https://<公開 URL>/api/novels/count
-```
-
-ブラウザで開き、ジョブの進捗 (WebSocket) が出ることを確認する。
-配備直後は反映に数秒かかることがある (コンソールの `logs` で起動ログを確認できる)。
+`browser` / `folder` / `send` / `mail` / 外部 AozoraEpub3 / `narou_rs_login`
+(ブラウザのある端末で実行→`narou login import` で取り込む)。
 
 ## 関連
 
