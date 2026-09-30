@@ -87,14 +87,16 @@ GitHub リポジトリ → Settings → Secrets and variables → Actions → **
 
 Environment `SORAHOST` に追加:
 
+**全部 secret に置く** (外部に見える値なので)。var でも読むが secret を推奨。
+
 | 種類 | 名前 | 値 |
 |---|---|---|
 | secret | `CLOUDFLARE_API_TOKEN` | Cloudflare の API トークン (下の権限) |
-| var | `CLOUDFLARE_ACCOUNT_ID` | アカウント ID |
-| var | `SORAHOST_PUBLIC_HOSTNAME` | 公開ホスト名 (例 `narou.example.com`) |
-| var | `SORAHOST_CONNECTOR_NAME` | 任意。既定 `narou-sorahost` |
-| var | `SORAHOST_SERVICE_PORT` | 既定 18080 (= PteWorker の `PORT`) |
-| var | `SORAHOST_ACCESS_EMAIL` / `_DOMAIN` / `_SESSION` | Access を使う場合 |
+| secret | `CLOUDFLARE_ACCOUNT_ID` | アカウント ID (識別子だが外に見せたくないので secret) |
+| secret | `SORAHOST_PUBLIC_HOSTNAME` | 公開ホスト名 (例 `narou.example.com`) |
+| secret | `SORAHOST_CONNECTOR_NAME` | 任意。既定 `narou-sorahost` |
+| secret | `SORAHOST_SERVICE_PORT` | コネクタの向き先 = コンテナ内でアプリが待ち受けるポート (既定 18080 = PteWorker の `PORT`)。`NAROU_RS_PORT` を変えたときだけ合わせる |
+| secret | `SORAHOST_ACCESS_EMAIL` / `_DOMAIN` / `_SESSION` | Access を使う場合 (メール / ドメイン / セッション期限 既定24h) |
 
 **API トークンの権限** (My Profile → API Tokens → Create Token → Custom token):
 
@@ -163,7 +165,7 @@ curl -u admin:<pw> https://<公開 URL>/api/novels/count   # 素の URL 運用�
 |---|---|---|
 | 公開ホスト名 | `SORAHOST_PUBLIC_HOSTNAME` | `NAROU_PUBLIC_HOST` |
 | コネクタのトークン | (CI は扱わない) | `NAROU_CONNECTOR_TOKEN` ← ダッシュボードで取る |
-| 待受ポート | `SORAHOST_SERVICE_PORT` (ingress の向き先) | `NAROU_RS_PORT` (既定: `PORT`=18080) |
+| 待受ポート | `SORAHOST_SERVICE_PORT` (コネクタの向き先。既定 18080=PteWorker の `PORT`) | `NAROU_RS_PORT` (変えたときだけ合わせる) |
 
 ## コンテナの中身
 

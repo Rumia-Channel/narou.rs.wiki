@@ -39,13 +39,13 @@ Worker の binding 名でもある) ので、まず置き場で分ける。
 |---|---|---|---|
 | secret | `SORAHOST_ENDPOINT` | ✅ | PteWorker のエンドポイント |
 | secret | `SORAHOST_TOKEN` | ✅ | `sorahost-cli deploy` の `Authorization: Bearer` |
-| var | `SORAHOST_SMOKE_URL` | 任意 | 配備後の確認先 |
+| secret | `SORAHOST_SMOKE_URL` | 任意 | 配備後の確認先 |
 | secret | `CLOUDFLARE_API_TOKEN` | §2-A を使うとき | コネクタ / DNS / Access を作る |
-| var or secret | `CLOUDFLARE_ACCOUNT_ID` | 同上 | アカウント ID |
-| var | `SORAHOST_PUBLIC_HOSTNAME` | 同上 | 公開ホスト名 |
-| var | `SORAHOST_SERVICE_PORT` | 同上 | 既定 18080 |
-| var | `SORAHOST_CONNECTOR_NAME` | 同上 | 既定 `narou-sorahost` |
-| var | `SORAHOST_ACCESS_EMAIL` / `_DOMAIN` / `_SESSION` | 同上 | Access の許可範囲・期限 |
+| secret | `CLOUDFLARE_ACCOUNT_ID` | 同上 | アカウント ID |
+| secret | `SORAHOST_PUBLIC_HOSTNAME` | 同上 | 公開ホスト名 |
+| secret | `SORAHOST_SERVICE_PORT` | 同上 | コネクタの向き先ポート (既定 18080) |
+| secret | `SORAHOST_CONNECTOR_NAME` | 同上 | 既定 `narou-sorahost` |
+| secret | `SORAHOST_ACCESS_EMAIL` / `_DOMAIN` / `_SESSION` | 同上 | Access の許可範囲・期限 |
 
 ## 3. SORAHOST サーバー側 `.env` (アプリ)
 
