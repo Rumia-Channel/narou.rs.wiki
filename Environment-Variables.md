@@ -26,10 +26,10 @@ Worker の binding 名でもある) ので、まず置き場で分ける。
 
 ## 1. リポジトリ変数 (Repository variables)
 
-| 名前 | 値 | 効果 |
+| 名前 | 必須 | 効果 |
 |---|---|---|
-| `SORAHOST` | `T` / `F` / 未設定 | `T` で SORAHOST 配備を有効にし、Workers CI を止める |
-| `SORAHOST_RELAY_START` | `sh start.sh` | リレーの起動コマンドを narou 側に寄せる (同居時だけ) |
+| `SORAHOST` | ✅ (`T` で有効) | `T` で SORAHOST 配備を有効にし、Workers CI を止める |
+| `SORAHOST_RELAY_START` | リレー同居時 | リレーの起動コマンドを narou 側に寄せる |
 
 ## 2. Environment `SORAHOST` (deploy-sorahost.yml)
 

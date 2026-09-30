@@ -96,8 +96,8 @@ Worker API の Bearer 認証と、前段の Zero Trust (Access) のどちらで�
 
 Cloudflare 側に既存の Secrets Store を使う場合:
 
-| 種類 | 名前 |
-|---|---|
+| 種類 | 名前 | 必須 | 値 |
+|---|---|---|---|
 | var | `NAROU_SECRETS_STORE_ID` | ✅ | store の ID |
 | var | `NAROU_S3_*_SECRET_NAME` (5 つ) | ✅ | Cloudflare 側の secret 名 |
 
@@ -115,8 +115,8 @@ Cloudflare 側に既存の Secrets Store を使う場合:
 
 ### Step 5: (任意) ログイン Cookie の鍵・リレー
 
-| 種類 | 名前 | 意味 |
-|---|---|---|
+| 種類 | 名前 | 必須 | 意味 |
+|---|---|---|---|
 | secret | `NAROU_RS_LOGIN_KEY` | 任意 | Cookie AEAD 鍵 (base64)。native の `.narou/login.key` と同値で共有 |
 | secret | `SORAHOST_PROXY_ENDPOINT` / `SORAHOST_PROXY_KEY` | 任意 | 取得リレー。リレー側 `.env` の `SORAHOST_PROXY_KEY` と**同じ値** |
 
@@ -168,30 +168,30 @@ GitHub 側の `NAROU_S3_*` / `NAROU_*` と、Worker が実際に読む `S3_*` / 
 
 ### var
 
-| 名前 | 既定 | 用途と挙動 |
+| 名前 | 必須 | 用途と挙動 |
 |---|---|---|
-| `NAROU_AUTH_REQUIRED` | `true` | Bearer 検査の on/off |
-| `NAROU_WORKERS_DEV` | route があれば `false` | workers.dev の開閉 |
+| `NAROU_AUTH_REQUIRED` | 任意 | Bearer 検査の on/off (既定 `true`) |
+| `NAROU_WORKERS_DEV` | 任意 | workers.dev の開閉 (route があれば `false`) |
 | `NAROU_S3_ENDPOINT` / `NAROU_S3_REGION` / `NAROU_S3_BUCKET` | (a) で必須 | S3 接続先 |
-| `NAROU_S3_PREFIX` | `narou/<target>` | キー前置。設定しない |
+| `NAROU_S3_PREFIX` | 任意 | キー前置 (既定 `narou/<target>`。設定しない) |
 | `NAROU_SECRETS_STORE_ID` | (b) で必須 | Secrets Store ID |
 | `NAROU_S3_*_SECRET_NAME` (5 つ) | (b) で必須 | Cloudflare 側の secret 名 |
 | `NAROU_ADMIN_TOKEN_SECRET_NAME` / `NAROU_RS_LOGIN_KEY_SECRET_NAME` | 任意 | ストアに置くとき |
-| `NAROU_D1_BASE_NAME` / `NAROU_JOB_QUEUE_BASE` | `narou-rs` / `narou-jobs` | リソース名の接頭辞 |
-| `NAROU_DEPLOY_URL` | — | smoke の宛先 |
-| `NAROU_SMOKE` | `1` | `0` で smoke 省略 |
+| `NAROU_D1_BASE_NAME` / `NAROU_JOB_QUEUE_BASE` | 任意 | リソース名の接頭辞 |
+| `NAROU_DEPLOY_URL` | 任意 | smoke の宛先 |
+| `NAROU_SMOKE` | 任意 | `0` で smoke 省略 (既定 `1`) |
 
 ## Worker が実行時に読む名前
 
-| 名前 | 意味 |
-|---|---|
-| `NAROU_ADMIN_TOKEN` | Bearer 照合 (定数時間比較) |
-| `NAROU_RS_LOGIN_KEY` | Cookie AEAD 鍵 |
-| `NAROU_AUTH_REQUIRED` | `true` で Bearer 必須 |
-| `S3_ENDPOINT` / `S3_REGION` / `S3_BUCKET` / `S3_PREFIX` | S3 接続先 |
-| `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | S3 資格情報 |
-| `S3_*_STORE` | Secrets Store 経由の binding |
-| `SORAHOST_PROXY_ENDPOINT` / `SORAHOST_PROXY_KEY` | 取得リレー |
+| 名前 | 必須 | 意味 |
+|---|---|---|
+| `NAROU_ADMIN_TOKEN` | Bearer 認証時 | Bearer 照合 (定数時間比較)。auth 有効で未設定ならデプロイを失敗させる |
+| `NAROU_RS_LOGIN_KEY` | 任意 | Cookie AEAD 鍵 |
+| `NAROU_AUTH_REQUIRED` | 任意 | `true` で Bearer 必須 |
+| `S3_ENDPOINT` / `S3_REGION` / `S3_BUCKET` / `S3_PREFIX` | (a) モード時 | S3 接続先 |
+| `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | (a) モード時 | S3 資格情報 |
+| `S3_*_STORE` | (b) モード時 | Secrets Store 経由の binding |
+| `SORAHOST_PROXY_ENDPOINT` / `SORAHOST_PROXY_KEY` | 任意 | 取得リレー |
 
 ## 使うリソース (target 名から導出)
 
