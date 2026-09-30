@@ -222,13 +222,13 @@ curl -u admin:<pw> https://<公開 URL>/api/novels/count   # 素の URL 運用�
 |---|---|---|
 | secret | `SORAHOST_ENDPOINT` | PteWorker のエンドポイント |
 | secret | `SORAHOST_TOKEN` | デプロイトークン |
-| var | `SORAHOST_SMOKE_URL` | 任意。配備後の確認先 |
+| secret | `SORAHOST_SMOKE_URL` | 任意。配備後の確認先 |
 | secret | `CLOUDFLARE_API_TOKEN` | コネクタを使うとき。権限は Step 4 |
-| var or secret | `CLOUDFLARE_ACCOUNT_ID` | 同上 |
-| var | `SORAHOST_PUBLIC_HOSTNAME` | 公開ホスト名 |
-| var | `SORAHOST_SERVICE_PORT` | 既定 18080 |
-| var | `SORAHOST_CONNECTOR_NAME` | 既定 `narou-sorahost` |
-| var | `SORAHOST_ACCESS_EMAIL` / `_DOMAIN` / `_SESSION` | Access の許可範囲・期限 (24h) |
+| secret | `CLOUDFLARE_ACCOUNT_ID` | アカウント ID (識別子だが外に見せたくないので secret) |
+| secret | `SORAHOST_PUBLIC_HOSTNAME` | 公開ホスト名 |
+| secret | `SORAHOST_SERVICE_PORT` | コネクタの向き先ポート (既定 18080 = PteWorker の `PORT`) |
+| secret | `SORAHOST_CONNECTOR_NAME` | 既定 `narou-sorahost` |
+| secret | `SORAHOST_ACCESS_EMAIL` / `_DOMAIN` / `_SESSION` | Access の許可範囲・期限 (24h) |
 
 > Environment `SORAHOST` に同名の `SORAHOST` 変数を置かない (Repository variable の判定と混ざる)。
 
