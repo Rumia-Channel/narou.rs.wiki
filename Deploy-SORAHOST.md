@@ -106,7 +106,8 @@ TLS と本人確認 (Zero Trust) を前段に置く。直の IP:ポート宛は 
   - ダッシュボードの表記は Read/Edit、API リファレンスは Read/Write (同じもの)
 - Zero Trust が未有効のアカウントでは Access の作成が 403 で止まる。ダッシュボードで有効化するか、
   `SORAHOST_ACCESS_EMAIL` / `SORAHOST_ACCESS_DOMAIN` を外して Access なしで進める (TLS だけが付く)
-- アプリ側の basic 認証は残しておく (多層防御)。前段だけで守るなら `NAROU_ALLOW_NO_PASSWORD=1`
+- 前段に Access を置く構成では **basic 認証は自動で切る** (二重になるだけのため)。
+  残したいときだけ `NAROU_WEB_PASSWORD` を `.env` に置く (併用も可)
 
 ### B. PteWorker の公開 URL をそのまま使う
 
@@ -148,9 +149,9 @@ NAROU_PUBLIC_HOST=narou.example.com     # 公開ホスト名
 
 | 変数 | 何のため | 設定する値 | 備考 |
 |---|---|---|---|
-| `NAROU_WEB_PASSWORD` | Web UI の basic 認証。**公開エンドポイントなので必須** | 長いランダム文字列 | start.sh が `server-basic-auth.password` に書く |
+| `NAROU_WEB_PASSWORD` | Web UI の basic 認証。素の公開 URL では必須。コネクタ使用時は不要 (自動で切る) | 長いランダム文字列 | start.sh が `server-basic-auth.password` に書く |
 | `NAROU_WEB_USER` | basic 認証のユーザ名 | 例 `admin` | 同 `server-basic-auth.user`。**未設定なら `admin`** |
-| `NAROU_ALLOW_NO_PASSWORD` | `1` でパスワードなし起動を許可 | 前段で守るときだけ `1` | 未設定なら未設定のまま自動生成される |
+| `NAROU_ALLOW_NO_PASSWORD` | `1` でパスワードなし起動を許可 | コネクタなしで認証なしにするときだけ `1` (コネクタ使用時は自動で切るので不要) | — |
 | `NAROU_RS_ASSET_BACKEND` | `s3` で挿絵だけ S3 へ | `s3` (未設定 = ローカル保存) | 設定 `s3.asset-backend` が優先 |
 | `S3_ENDPOINT` | S3 互換の接続先 | Wasabi: `https://s3.<region>.wasabisys.com` | `s3.endpoint` が優先 |
 | `S3_BUCKET` | バケット | 例 `mybucket` | `s3.bucket` が優先 |
@@ -167,7 +168,7 @@ NAROU_PUBLIC_HOST=narou.example.com     # 公開ホスト名
 | `NAROU_RS_PORT` | 待受ポート | 通常は未設定 (プラットフォームの `PORT` を使う) | リレー同居時のみ 8080 |
 | `NAROU_RS_ENV_FILE` | `.env` のパス | 通常は未設定 | start.sh |
 | `NAROU_RELAY` / `SORAHOST_PROXY_KEY` | 同じサーバーで取得リレーも動かすときだけ (§10) | `1` / 合言葉 | start.sh |
-| `NAROU_CONNECTOR_TOKEN` | コネクタ (cloudflared) の接続トークン。置くと起動する | ダッシュボードの Add a replica の値 | start.sh |
+| `NAROU_CONNECTOR_TOKEN` | コネクタ (cloudflared) の接続トークン。置くと起動し、basic 認証を切る (`NAROU_WEB_PASSWORD` 併記で併用) | ダッシュボードの Add a replica の値 | start.sh |
 | `NAROU_PUBLIC_HOST` | 公開ホスト名。置くとその Host 以外を弾く | 例 `narou.example.com` | start.sh |
 | `NAROU_CONNECTOR_TOKEN_FILE` | トークンをファイルで渡す場合のパス | 既定 `$VOLUME_DIR/.connector-token` | start.sh |
 
