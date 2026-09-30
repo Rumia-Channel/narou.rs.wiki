@@ -41,7 +41,7 @@ flowchart LR
   C -->|"SORAHOST_PROXY_ENDPOINT / _KEY / _TOKEN"| D
   D --> E
   E -->|"wrangler deploy --secrets-file"| F
-  E -->|"[[routes]] / workers_dev"| G
+  E -->|"custom domain / workers_dev"| G
   F -->|"S3_* / NAROU_ADMIN_TOKEN / NAROU_RS_LOGIN_KEY"| CF
 ```
 
