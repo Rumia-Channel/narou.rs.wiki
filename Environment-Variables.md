@@ -52,21 +52,21 @@ Worker の binding 名でもある) ので、まず置き場で分ける。
 詳細は [[Deploy-SORAHOST]] §3.1。`start.sh` が起動時に読み、**既に環境にある値が優先**される。
 ひな形は `sorahost/narou.env.example`。
 
-| 名前 | 既定 | 何のため |
+| 名前 | 必須 | 何のため |
 |---|---|---|
-| `NAROU_WEB_PASSWORD` | (未設定なら自動生成) | basic 認証パスワード。**必須** |
-| `NAROU_WEB_USER` | `admin` | basic 認証ユーザ名 |
-| `NAROU_ALLOW_NO_PASSWORD` | — | `1` で認証なし起動を許可 |
-| `NAROU_RS_ASSET_BACKEND` | — | `s3` で挿絵だけ S3 |
-| `S3_ENDPOINT` / `S3_REGION` / `S3_BUCKET` / `S3_PREFIX` | — | S3 接続先 (native の読み名) |
-| `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | — | S3 資格情報 |
-| `NAROU_RS_LOGIN_KEY` | `.narou/login.key` | Cookie 暗号鍵 (base64) |
-| `NAROU_RS_MIRROR_FILES` / `NAROU_RS_SECTION_CACHE` / `NAROU_RS_KEEP_TXT` | — | `0` で該当機能を止める |
-| `NAROU_RS_LEGACY_YAML` | — | `1` で YAML 管理に戻す |
-| `NAROU_RS_EPUB_ENGINE` | — | `lite` / `external` / `auto` |
-| `NAROU_RS_APP` / `NAROU_RS_LIBRARY` / `NAROU_RS_PORT` / `NAROU_RS_ENV_FILE` | 自動 | 配置・待受ポート・env パス |
-| `NAROU_RELAY` / `SORAHOST_PROXY_KEY` | — | 同じサーバーでリレーも動かす |
-| `NAROU_CONNECTOR_TOKEN` / `NAROU_CONNECTOR_TOKEN_FILE` / `NAROU_PUBLIC_HOST` | — | Cloudflare コネクタを起動・公開 Host を固定 |
+| `NAROU_WEB_PASSWORD` | ✅ 素の公開。コネクタ時は任意 | basic 認証パスワード |
+| `NAROU_WEB_USER` | 任意 | basic 認証ユーザ名 (既定 `admin`) |
+| `NAROU_ALLOW_NO_PASSWORD` | 任意 | `1` で認証なし起動を許可 (コネクタなし時) |
+| `NAROU_RS_ASSET_BACKEND` | S3 時 | `s3` で挿絵だけ S3 |
+| `S3_ENDPOINT` / `S3_REGION` / `S3_BUCKET` / `S3_PREFIX` | S3 時 | S3 接続先 (native の読み名) |
+| `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | S3 時 | S3 資格情報 |
+| `NAROU_RS_LOGIN_KEY` | 任意 | Cookie 暗号鍵 (既定 `.narou/login.key`) |
+| `NAROU_RS_MIRROR_FILES` / `NAROU_RS_SECTION_CACHE` / `NAROU_RS_KEEP_TXT` | 任意 | `0` で該当機能を止める |
+| `NAROU_RS_LEGACY_YAML` | 任意 | `1` で YAML 管理に戻す |
+| `NAROU_RS_EPUB_ENGINE` | 任意 | EPUB エンジン |
+| `NAROU_RS_APP` / `NAROU_RS_LIBRARY` / `NAROU_RS_PORT` / `NAROU_RS_ENV_FILE` | 任意 | 配置・ポート・env パス (自動) |
+| `NAROU_RELAY` / `SORAHOST_PROXY_KEY` | リレー同居時 | 取得リレーの起動・合言葉 |
+| `NAROU_CONNECTOR_TOKEN` / `NAROU_CONNECTOR_TOKEN_FILE` / `NAROU_PUBLIC_HOST` | コネクタ使用時 | コネクタ起動・公開 Host 固定 |
 
 ## 4. Worker (`Cloudflare` 環境 + Worker 実行時)
 
@@ -94,42 +94,42 @@ Worker の binding 名でもある) ので、まず置き場で分ける。
 
 ### Environment `Cloudflare` の var
 
-| 名前 | 既定 | 用途 |
+| 名前 | 必須 | 用途 |
 |---|---|---|
-| `NAROU_AUTH_REQUIRED` | `true` | Bearer 検査の on/off |
-| `NAROU_WORKERS_DEV` | route があれば `false` | workers.dev の開閉 |
+| `NAROU_AUTH_REQUIRED` | 任意 | Bearer 検査の on/off (既定 `true`) |
+| `NAROU_WORKERS_DEV` | 任意 | workers.dev の開閉 (route があれば `false`) |
 | `NAROU_S3_ENDPOINT` / `NAROU_S3_REGION` / `NAROU_S3_BUCKET` | (a) で必須 | S3 接続先 |
-| `NAROU_S3_PREFIX` | `narou/<target>` | 設定しない |
+| `NAROU_S3_PREFIX` | 任意 | キー前置 (既定 `narou/<target>`。設定しない) |
 | `NAROU_SECRETS_STORE_ID` | (b) で必須 | Secrets Store ID |
 | `NAROU_S3_*_SECRET_NAME` (5 つ) | (b) で必須 | Cloudflare 側の secret 名 |
 | `NAROU_ADMIN_TOKEN_SECRET_NAME` / `NAROU_RS_LOGIN_KEY_SECRET_NAME` | 任意 | ストアに置くとき |
-| `NAROU_D1_BASE_NAME` / `NAROU_JOB_QUEUE_BASE` | `narou-rs` / `narou-jobs` | リソース名の接頭辞 |
-| `NAROU_DEPLOY_URL` | — | smoke の宛先 |
-| `NAROU_SMOKE` | `1` | `0` で smoke 省略 |
+| `NAROU_D1_BASE_NAME` / `NAROU_JOB_QUEUE_BASE` | 任意 | リソース名の接頭辞 |
+| `NAROU_DEPLOY_URL` | 任意 | smoke の宛先 |
+| `NAROU_SMOKE` | 任意 | `0` で smoke 省略 (既定 `1`) |
 
 ## 5. Worker が読む環境変数 (実行時)
 
 `worker_entry` が実行時に参照する値:
 
-| 名前 | 意味 |
-|---|---|
-| `NAROU_ADMIN_TOKEN` | Bearer 照合 (定数時間比較)。未設定なら 500 `authentication_not_configured` |
-| `NAROU_RS_LOGIN_KEY` | Cookie AEAD 鍵。native の `.narou/login.key` と同値で共有できる |
-| `NAROU_AUTH_REQUIRED` | `true` で Bearer 必須 (既定)。`false` は Zero Trust 前提 |
-| `S3_ENDPOINT` / `S3_REGION` / `S3_BUCKET` / `S3_PREFIX` | S3 接続先 |
-| `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | S3 資格情報 |
-| `NAROU_S3_*_STORE` | Secrets Store 経由のバインディング名 |
-| `SORAHOST_PROXY_ENDPOINT` / `SORAHOST_PROXY_KEY` | 取得リレー (fetch を弾くサイト向け) |
-| `NAROU_D1_*` / `NAROU_JOB_*` | `provision_resources.py` が算出するリソース名 |
+| 名前 | 必須 | 意味 |
+|---|---|---|
+| `NAROU_ADMIN_TOKEN` | Bearer 認証時 | Bearer 照合 (定数時間比較)。auth 有効で未設定なら 500 `authentication_not_configured` |
+| `NAROU_RS_LOGIN_KEY` | 任意 | Cookie AEAD 鍵。native の `.narou/login.key` と同値で共有できる |
+| `NAROU_AUTH_REQUIRED` | 任意 | `true` で Bearer 必須 (既定)。`false` は Zero Trust 前提 |
+| `S3_ENDPOINT` / `S3_REGION` / `S3_BUCKET` / `S3_PREFIX` | (a) モード時 | S3 接続先 |
+| `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | (a) モード時 | S3 資格情報 |
+| `NAROU_S3_*_STORE` | (b) モード時 | Secrets Store 経由のバインディング名 |
+| `SORAHOST_PROXY_ENDPOINT` / `SORAHOST_PROXY_KEY` | 任意 | 取得リレー (fetch を弾くサイト向け) |
+| `NAROU_D1_*` / `NAROU_JOB_*` | — (自動) | `provision_resources.py` が算出するリソース名 |
 
 ## 6. native (CLI / `narou web`) が読む環境変数
 
-| 名前 | 意味 |
-|---|---|
-| `NAROU_RS_LEGACY_YAML` | `1` で SQLite を無効化して YAML 管理に戻す |
-| `NAROU_RS_EPUB_ENGINE` | `lite` / `external` / `auto` (`convert.epub-engine` を上書き) |
-| `NAROU_RS_LOGIN_KEY` | Cookie 暗号鍵 |
-| `NAROU_ADMIN_TOKEN` | (Worker 系の値で、native 側では通常使わない) |
+| 名前 | 必須 | 意味 |
+|---|---|---|
+| `NAROU_RS_LEGACY_YAML` | 任意 | `1` で SQLite を無効化して YAML 管理に戻す |
+| `NAROU_RS_EPUB_ENGINE` | 任意 | EPUB エンジン (`convert.epub-engine` を上書き) |
+| `NAROU_RS_LOGIN_KEY` | 任意 | Cookie 暗号鍵 |
+| `NAROU_ADMIN_TOKEN` | — | Worker 系の値 (native では通常使わない) |
 
 ## 参照
 
