@@ -58,10 +58,10 @@ flowchart LR
 GitHub リポジトリ → Settings → Environments → `Cloudflare` (無ければ作る) に次を置く。
 **必須は `CLOUDFLARE_API_TOKEN` と `CLOUDFLARE_ACCOUNT_ID` の 2 つだけ**。
 
-| 種類 | 名前 | どこから取るか |
-|---|---|---|
-| secret | `CLOUDFLARE_API_TOKEN` | Cloudflare → My Profile → API Tokens。「Edit Cloudflare Workers」相当に **D1 / Queues / Secrets Store** を足したトークン |
-| secret | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare ダッシュボードのアカウント ID |
+| 種類 | 名前 | 必須 | どこから取るか |
+|---|---|---|---|
+| secret | `CLOUDFLARE_API_TOKEN` | ✅ | Cloudflare → My Profile → API Tokens。「Edit Cloudflare Workers」相当に **D1 / Queues / Secrets Store** を足したトークン |
+| secret | `CLOUDFLARE_ACCOUNT_ID` | ✅ | Cloudflare ダッシュボードのアカウント ID |
 
 > これだけあれば `develop` push で D1 / Queue / migration / deploy / smoke まで自動で流れる。
 > 資格情報が無いリポジトリ (fork など) では理由を出してデプロイだけ省略される (テストは走る)。
@@ -84,13 +84,13 @@ Worker API の Bearer 認証と、前段の Zero Trust (Access) のどちらで�
 
 #### (a) 値を GitHub から渡す (既定)
 
-| 種類 | 名前 |
-|---|---|
-| var | `NAROU_S3_ENDPOINT` (`https://…`、query / fragment 不可) |
-| var | `NAROU_S3_REGION` (例 `us-east-1`) |
-| var | `NAROU_S3_BUCKET` |
-| var | `NAROU_S3_PREFIX` (任意。既定 `narou/<target>`。**設定しない**) |
-| secret | `NAROU_S3_ACCESS_KEY_ID` / `NAROU_S3_SECRET_ACCESS_KEY` |
+| 種類 | 名前 | 必須 |
+|---|---|---|
+| var | `NAROU_S3_ENDPOINT` | ✅ | `https://…` (query / fragment 不可) |
+| var | `NAROU_S3_REGION` | ✅ | 例 `us-east-1` |
+| var | `NAROU_S3_BUCKET` | ✅ | バケット名 |
+| var | `NAROU_S3_PREFIX` | 任意 | 既定 `narou/<target>`。**設定しない** |
+| secret | `NAROU_S3_ACCESS_KEY_ID` / `NAROU_S3_SECRET_ACCESS_KEY` | ✅ | 資格情報 |
 
 #### (b) Secrets Store に置く
 
@@ -98,27 +98,27 @@ Cloudflare 側に既存の Secrets Store を使う場合:
 
 | 種類 | 名前 |
 |---|---|
-| var | `NAROU_SECRETS_STORE_ID` (store の ID) |
-| var | `NAROU_S3_ACCESS_KEY_ID_SECRET_NAME` / `NAROU_S3_SECRET_ACCESS_KEY_SECRET_NAME` / `NAROU_S3_ENDPOINT_SECRET_NAME` / `NAROU_S3_REGION_SECRET_NAME` / `NAROU_S3_BUCKET_SECRET_NAME` |
+| var | `NAROU_SECRETS_STORE_ID` | ✅ | store の ID |
+| var | `NAROU_S3_*_SECRET_NAME` (5 つ) | ✅ | Cloudflare 側の secret 名 |
 
 > (b) は 5 つ**全部揃えて**書く (欠けると失敗)。`NAROU_ADMIN_TOKEN` / `NAROU_RS_LOGIN_KEY` も
 > ストアに置きたいときは `NAROU_ADMIN_TOKEN_SECRET_NAME` / `NAROU_RS_LOGIN_KEY_SECRET_NAME` を足す。
 
 ### Step 4: (任意) ドメインと Access
 
-| 種類 | 名前 | 意味 |
-|---|---|---|
-| secret | `SERVICE_DOMAIN` | production の custom domain (ホスト名のみ。**ログでは伏せる**) |
-| secret | `DEVELOP_DOMAIN` | develop の custom domain (未設定なら workers.dev) |
-| var | `NAROU_WORKERS_DEV` | workers.dev の開閉。Access が境界なら `false` で迂回口を塞ぐ |
-| secret | `CF_ACCESS_CLIENT_ID` / `CF_ACCESS_CLIENT_SECRET` | Access の service token (smoke を custom domain 越しに通す) |
+| 種類 | 名前 | 必須 | 意味 |
+|---|---|---|---|
+| secret | `SERVICE_DOMAIN` | production 必須 | custom domain (ホスト名のみ。**ログでは伏せる**) |
+| secret | `DEVELOP_DOMAIN` | 任意 | develop の custom domain (未設定なら workers.dev) |
+| var | `NAROU_WORKERS_DEV` | 任意 | workers.dev の開閉。Access が境界なら `false` で迂回口を塞ぐ |
+| secret | `CF_ACCESS_CLIENT_ID` / `CF_ACCESS_CLIENT_SECRET` | 任意 | Access の service token (smoke を custom domain 越しに通す) |
 
 ### Step 5: (任意) ログイン Cookie の鍵・リレー
 
 | 種類 | 名前 | 意味 |
 |---|---|---|
-| secret | `NAROU_RS_LOGIN_KEY` | Cookie AEAD 鍵 (base64)。native の `.narou/login.key` と同値で資格情報を共有できる |
-| secret | `SORAHOST_PROXY_ENDPOINT` / `SORAHOST_PROXY_KEY` | 取得リレー (fetch を弾くサイト向け)。リレー側 `.env` の `SORAHOST_PROXY_KEY` と**同じ値** |
+| secret | `NAROU_RS_LOGIN_KEY` | 任意 | Cookie AEAD 鍵 (base64)。native の `.narou/login.key` と同値で共有 |
+| secret | `SORAHOST_PROXY_ENDPOINT` / `SORAHOST_PROXY_KEY` | 任意 | 取得リレー。リレー側 `.env` の `SORAHOST_PROXY_KEY` と**同じ値** |
 
 ### Step 6: 配備する
 

@@ -62,10 +62,10 @@ flowchart LR
 
 GitHub リポジトリ → Settings → Environments → `SORAHOST` (無ければ作る) に次を置く:
 
-| 種類 | 名前 | どこから取るか |
-|---|---|---|
-| secret | `SORAHOST_ENDPOINT` | PteWorker コンソールの「エンドポイント」 |
-| secret | `SORAHOST_TOKEN` | PteWorker コンソールの「デプロイトークン」(`token rotate` で再発行) |
+| 種類 | 名前 | 必須 | どこから取るか |
+|---|---|---|---|
+| secret | `SORAHOST_ENDPOINT` | ✅ | PteWorker コンソールの「エンドポイント」 |
+| secret | `SORAHOST_TOKEN` | ✅ | PteWorker コンソールの「デプロイトークン」(`token rotate` で再発行) |
 
 ### Step 2: Repository variable `SORAHOST` を `T` にする
 
@@ -89,14 +89,14 @@ Environment `SORAHOST` に追加:
 
 **全部 secret に置く** (外部に見える値なので)。var でも読むが secret を推奨。
 
-| 種類 | 名前 | 値 |
-|---|---|---|
-| secret | `CLOUDFLARE_API_TOKEN` | Cloudflare の API トークン (下の権限) |
-| secret | `CLOUDFLARE_ACCOUNT_ID` | アカウント ID (識別子だが外に見せたくないので secret) |
-| secret | `SORAHOST_PUBLIC_HOSTNAME` | 公開ホスト名 (例 `narou.example.com`) |
-| secret | `SORAHOST_CONNECTOR_NAME` | 任意。既定 `narou-sorahost` |
-| secret | `SORAHOST_SERVICE_PORT` | コネクタの向き先 = コンテナ内でアプリが待ち受けるポート (既定 18080 = PteWorker の `PORT`)。`NAROU_RS_PORT` を変えたときだけ合わせる |
-| secret | `SORAHOST_ACCESS_EMAIL` / `_DOMAIN` / `_SESSION` | Access を使う場合 (メール / ドメイン / セッション期限 既定24h) |
+| 種類 | 名前 | 必須 | 値 |
+|---|---|---|---|
+| secret | `CLOUDFLARE_API_TOKEN` | ✅ | Cloudflare の API トークン (下の権限) |
+| secret | `CLOUDFLARE_ACCOUNT_ID` | ✅ | アカウント ID (識別子だが外に見せたくないので secret) |
+| secret | `SORAHOST_PUBLIC_HOSTNAME` | ✅ | 公開ホスト名 (例 `narou.example.com`) |
+| secret | `SORAHOST_CONNECTOR_NAME` | 任意 | 既定 `narou-sorahost` |
+| secret | `SORAHOST_SERVICE_PORT` | 任意 | コネクタの向き先 (既定 18080 = PteWorker の `PORT`)。`NAROU_RS_PORT` を変えたときだけ合わせる |
+| secret | `SORAHOST_ACCESS_EMAIL` / `_DOMAIN` / `_SESSION` | Access を使うときだけ | メール / ドメイン / セッション期限 既定24h |
 
 **API トークンの権限** (My Profile → API Tokens → Create Token → Custom token):
 
@@ -196,39 +196,39 @@ curl -u admin:<pw> https://<公開 URL>/api/novels/count   # 素の URL 運用�
 
 ### サーバー `.env` に書く値
 
-| 変数 | 何のため | 設定する値 | 備考 |
+| 変数 | 必須 | 何のため | 設定する値 |
 |---|---|---|---|
-| `NAROU_WEB_PASSWORD` | basic 認証。素の公開では必須。コネクタ使用時は不要 (自動で切る) | 長いランダム文字列 | `server-basic-auth.password` に書く |
-| `NAROU_WEB_USER` | basic 認証のユーザ名 | 例 `admin` | 未設定なら `admin` |
-| `NAROU_ALLOW_NO_PASSWORD` | `1` で認証なし起動を許可 | コネクタなしで認証なしにするときだけ `1` | — |
-| `NAROU_RS_ASSET_BACKEND` | `s3` で挿絵だけ S3 へ | `s3` (未設定 = ローカル保存) | 設定 `s3.asset-backend` が優先 |
-| `S3_ENDPOINT` / `S3_REGION` / `S3_BUCKET` / `S3_PREFIX` | S3 接続先 | Wasabi: `https://s3.<region>.wasabisys.com` 等 | `s3.*` 設定が優先 |
-| `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | S3 資格情報 | ストレージのキー | `s3.access-key-id` / `s3.secret-access-key` が優先 |
-| `NAROU_RS_LOGIN_KEY` | ログイン Cookie の暗号鍵 (base64) | `openssl rand -base64 24` | `.narou/login.key` より優先 |
-| `NAROU_RS_MIRROR_FILES` | `0` で `小説データ/` を作らない | 通常は未設定 | **環境変数が優先** |
-| `NAROU_RS_SECTION_CACHE` | `0` で変換キャッシュを作らない | 通常は未設定 | **環境変数が優先** |
-| `NAROU_RS_KEEP_TXT` | `0` で変換 txt を残さない | 通常は未設定 | **環境変数が優先** |
-| `NAROU_RS_LEGACY_YAML` | `1` で YAML 管理に戻す | 通常は未設定 | 環境変数のみ |
-| `NAROU_RS_EPUB_ENGINE` | EPUB エンジン | `lite` / `external` / `auto` | `convert.epub-engine` より優先 |
-| `NAROU_RS_APP` / `NAROU_RS_LIBRARY` / `NAROU_RS_PORT` / `NAROU_RS_ENV_FILE` | 配置・ポート・env パス | 通常は未設定 (自動) | start.sh |
-| `NAROU_RELAY` / `SORAHOST_PROXY_KEY` | 同じサーバーで取得リレーも動かすとき | `1` / 合言葉 | start.sh (§10) |
-| `NAROU_CONNECTOR_TOKEN` | コネクタの接続トークン。置くと起動 + basic 認証を切る | Add a replica の値 | start.sh |
-| `NAROU_PUBLIC_HOST` | 公開ホスト名。置くとその Host 以外を弾く | 例 `narou.example.com` | start.sh |
-| `NAROU_CONNECTOR_TOKEN_FILE` | トークンをファイルで渡す場合のパス | 既定 `$VOLUME_DIR/.connector-token` | start.sh |
+| `NAROU_WEB_PASSWORD` | ✅ 素の公開。コネクタ使用時は任意 | basic 認証 | 長いランダム文字列 |
+| `NAROU_WEB_USER` | 任意 | basic 認証のユーザ名 | 例 `admin` (既定) |
+| `NAROU_ALLOW_NO_PASSWORD` | 任意 | `1` で認証なし起動を許可 (コネクタなしのときだけ) | `1` |
+| `NAROU_RS_ASSET_BACKEND` | S3 を使うときだけ | 挿絵の保存先 | `s3` (未設定 = ローカル保存) |
+| `S3_ENDPOINT` / `S3_REGION` / `S3_BUCKET` / `S3_PREFIX` | S3 を使うときだけ | S3 接続先 | Wasabi: `https://s3.<region>.wasabisys.com` 等 |
+| `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | S3 を使うときだけ | S3 資格情報 | ストレージのキー |
+| `NAROU_RS_LOGIN_KEY` | 任意 | ログイン Cookie の暗号鍵 (base64) | `openssl rand -base64 24` |
+| `NAROU_RS_MIRROR_FILES` | 任意 | `0` で `小説データ/` を作らない | 通常は未設定 |
+| `NAROU_RS_SECTION_CACHE` | 任意 | `0` で変換キャッシュを作らない | 通常は未設定 |
+| `NAROU_RS_KEEP_TXT` | 任意 | `0` で変換 txt を残さない | 通常は未設定 |
+| `NAROU_RS_LEGACY_YAML` | 任意 | `1` で YAML 管理に戻す | 通常は未設定 |
+| `NAROU_RS_EPUB_ENGINE` | 任意 | EPUB エンジン | `lite` / `external` / `auto` |
+| `NAROU_RS_APP` / `NAROU_RS_LIBRARY` / `NAROU_RS_PORT` / `NAROU_RS_ENV_FILE` | 任意 | 配置・ポート・env パス | 通常は未設定 (自動) |
+| `NAROU_RELAY` / `SORAHOST_PROXY_KEY` | リレー同居時だけ | 取得リレーの起動・合言葉 | `1` / 合言葉 |
+| `NAROU_CONNECTOR_TOKEN` | コネクタ使用時だけ | コネクタの接続トークン | Add a replica の値 |
+| `NAROU_PUBLIC_HOST` | コネクタ使用時だけ | 公開ホスト名 | 例 `narou.example.com` |
+| `NAROU_CONNECTOR_TOKEN_FILE` | 任意 | トークンをファイルで渡す場合のパス | 既定 `$VOLUME_DIR/.connector-token` |
 
 ### GitHub Environment `SORAHOST` に置く値
 
-| 種類 | 名前 | 用途 |
-|---|---|---|
-| secret | `SORAHOST_ENDPOINT` | PteWorker のエンドポイント |
-| secret | `SORAHOST_TOKEN` | デプロイトークン |
-| secret | `SORAHOST_SMOKE_URL` | 任意。配備後の確認先 |
-| secret | `CLOUDFLARE_API_TOKEN` | コネクタを使うとき。権限は Step 4 |
-| secret | `CLOUDFLARE_ACCOUNT_ID` | アカウント ID (識別子だが外に見せたくないので secret) |
-| secret | `SORAHOST_PUBLIC_HOSTNAME` | 公開ホスト名 |
-| secret | `SORAHOST_SERVICE_PORT` | コネクタの向き先ポート (既定 18080 = PteWorker の `PORT`) |
-| secret | `SORAHOST_CONNECTOR_NAME` | 既定 `narou-sorahost` |
-| secret | `SORAHOST_ACCESS_EMAIL` / `_DOMAIN` / `_SESSION` | Access の許可範囲・期限 (24h) |
+| 種類 | 名前 | 必須 | 用途 |
+|---|---|---|---|
+| secret | `SORAHOST_ENDPOINT` | ✅ | PteWorker のエンドポイント |
+| secret | `SORAHOST_TOKEN` | ✅ | デプロイトークン |
+| secret | `SORAHOST_SMOKE_URL` | 任意 | 配備後の確認先 |
+| secret | `CLOUDFLARE_API_TOKEN` | コネクタ使用時だけ | 権限は Step 4 |
+| secret | `CLOUDFLARE_ACCOUNT_ID` | コネクタ使用時だけ | アカウント ID |
+| secret | `SORAHOST_PUBLIC_HOSTNAME` | コネクタ使用時だけ | 公開ホスト名 |
+| secret | `SORAHOST_SERVICE_PORT` | 任意 | コネクタの向き先ポート (既定 18080) |
+| secret | `SORAHOST_CONNECTOR_NAME` | 任意 | 既定 `narou-sorahost` |
+| secret | `SORAHOST_ACCESS_EMAIL` / `_DOMAIN` / `_SESSION` | Access を使うときだけ | 許可範囲・期限 (24h) |
 
 > Environment `SORAHOST` に同名の `SORAHOST` 変数を置かない (Repository variable の判定と混ざる)。
 
